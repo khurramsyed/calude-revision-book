@@ -2,7 +2,7 @@
 
 A study book that teaches Claude Code and agentic system design **map first**: the core concepts and how they connect, before the details. Every chapter has a one-page diagram, a table of core terms, the rules, and the common traps that catch people out in real projects and on the exam.
 
-📖 **Start here:** [claude-code-concept-map-book.md](claude-code-concept-map-book.md)
+📖 **Start here:** [claude-concept-map-book.md](claude-concept-map-book.md)
 
 ---
 
