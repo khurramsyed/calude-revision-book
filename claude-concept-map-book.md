@@ -55,15 +55,16 @@ The five concepts from Chapter 1 appear in the "Concept" column of every noun ta
 20. Tool errors
 21. Schema design for extraction
 22. Schema, Pydantic or retry?
-23. MCP resources
-24. Message Batches API
+23. Many MCP servers: how tools are registered and chosen
+24. MCP resources
+25. Message Batches API
 
 **Part 5: Prompts, context and reliability**
-25. Iterative refinement and explicit criteria
-26. Few-shot examples: aim them where Claude goes wrong
-27. Managing context to keep critical facts
-28. Measuring extraction quality
-29. Confidence calibration and human oversight
+26. Iterative refinement and explicit criteria
+27. Few-shot examples: aim them where Claude goes wrong
+28. Managing context to keep critical facts
+29. Measuring extraction quality
+30. Confidence calibration and human oversight
 
 **Appendices**
 - A. Decision cheat sheet
@@ -1122,7 +1123,68 @@ flowchart LR
 
 ---
 
-## Chapter 23. MCP resources
+## Chapter 23. Many MCP servers: how tools are registered and chosen
+
+**The big idea:** Claude Code connects to each MCP server separately and gives every tool its server's name as a prefix. **Claude, not a router, picks the tool** from its name and description. When there are many tools, their full definitions are only loaded when Claude searches for them.
+
+```mermaid
+sequenceDiagram
+    participant G as github server
+    participant J as jira server
+    participant CC as Claude Code (MCP client)
+    participant C as Claude
+    CC->>G: tools/list
+    G-->>CC: search, create_issue, ...
+    CC->>J: tools/list
+    J-->>CC: search, create_ticket, ...
+    Note over CC: 1. Prefix names: mcp__github__search, mcp__jira__search
+    Note over CC,C: 2. Tool search: Claude sees only the names at first
+    C->>CC: search for "jira ticket"
+    CC-->>C: full definition of mcp__jira__create_ticket
+    Note over C: 3. Picks the tool from its name, description and server instructions
+    C->>CC: call mcp__jira__create_ticket
+    CC->>J: 4. tools/call create_ticket (routed by the prefix)
+    J-->>CC: result
+    CC-->>C: tool_result
+    J-->>CC: notifications/tools/list_changed (tools changed)
+    CC->>J: tools/list again
+```
+
+### Core nouns
+
+| Core noun | What it does | Concept |
+| --- | --- | --- |
+| MCP client (Claude Code) | Keeps one connection to each configured server | Tools |
+| `tools/list` | Asks a server for its tools: name, description, input schema | Tools |
+| `mcp__<server>__<tool>` | The prefixed name Claude sees, so two servers' `search` tools don't clash | Tools |
+| Tool search | Holds back full tool definitions and loads the ones Claude finds by searching | Context |
+| `ENABLE_TOOL_SEARCH` | Environment variable that controls whether and when definitions are held back | Context |
+| `alwaysLoad` | A server or tool setting that keeps its definition loaded on every turn | Context |
+| Server instructions | A server-level description that helps Claude know when to search for that server's tools | Tools |
+| `tools/call` | Runs the chosen tool on the server named in its prefix | Tools |
+| `list_changed` | A server's notice that its tools changed; Claude Code lists them again | Tools |
+
+### How it works
+
+1. **Register:** you list the servers in `.mcp.json` (shared with the team through the repo) or in your user or local config (only you). When a session starts, Claude Code connects to each one and calls `tools/list`.
+2. **Prefix:** every tool is renamed `mcp__<server>__<tool>`, so names never clash across servers.
+3. **Defer:** each tool definition costs tokens (often a few hundred), so with many servers Claude Code holds the full definitions back behind tool search. Claude sees the names, searches by keyword, and only the matching definitions are loaded.
+4. **Choose:** there is no router. Claude reads the names and descriptions it can see and picks one, the same as for built-in tools.
+5. **Route:** Claude Code reads the server from the prefix and sends `tools/call` to that server. The answer comes back to Claude as a `tool_result`.
+
+**Permissions use the same names:** `mcp__github__create_issue` covers one tool, and `mcp__github` covers the whole server.
+
+### Common traps
+
+- **Similar tools on two servers**, such as two `search` tools, get mixed up when their descriptions overlap. Fix the descriptions first (Chapter 18).
+- **Too many servers fill the context** with tool definitions. Rely on tool search, and keep only the tools you use on every turn always loaded.
+- **Changing the system prompt to force a server** treats the symptom. The cause is usually the descriptions or a missing server instruction.
+
+> **Key point:** when an agent has tools from several MCP servers and picks the wrong one, the answer is to make the descriptions clearer, not to add a routing model or merge the servers.
+
+---
+
+## Chapter 24. MCP resources
 
 **The big idea:** Resources are the MCP primitive for **read-only context** (files, database schemas, app data), each named by a URI. They are **application-driven**: the host app decides what to show or attach, unlike tools, which the model chooses to call.
 
@@ -1167,7 +1229,7 @@ sequenceDiagram
 
 ---
 
-## Chapter 24. Message Batches API
+## Chapter 25. Message Batches API
 
 **The big idea:** A batch is many **independent** requests submitted together and processed asynchronously, at **half the price**. Each item in a batch is one request and one response. Two tests must both pass before you batch: **nothing is waiting on the result**, and **the work fits in a single turn**.
 
@@ -1204,7 +1266,7 @@ Ask whether anything waits on the result. If a person, a pre-merge check, a depl
 
 # Part 5: Prompts, context and reliability
 
-## Chapter 25. Iterative refinement and explicit criteria
+## Chapter 26. Iterative refinement and explicit criteria
 
 **The big idea:** Each refinement technique fixes a specific failure, so the question is always **which situation are you in?**
 
@@ -1258,7 +1320,7 @@ Criteria come first; examples fix what the criteria can't settle.
 
 ---
 
-## Chapter 26. Few-shot examples: aim them where Claude goes wrong
+## Chapter 27. Few-shot examples: aim them where Claude goes wrong
 
 **The big idea:** Few-shot examples work best at the **ambiguous boundary**, between two choices Claude keeps confusing, with **a short reason for each choice**. The reason teaches the rule behind it, so Claude can apply it to cases it hasn't seen.
 
@@ -1278,7 +1340,7 @@ Reason: the customer wants to send an item back. Use search_orders only
 ### Examples or explicit criteria?
 
 - **A clear standard already exists** (good tool descriptions, a written policy) and only the borderline cases fail → add examples at the boundary.
-- **The standard itself is vague** ("accurate", "high risk", "complex") → write explicit criteria first (Chapter 25).
+- **The standard itself is vague** ("accurate", "high risk", "complex") → write explicit criteria first (Chapter 26).
 
 ### Common traps
 
@@ -1286,7 +1348,7 @@ Reason: the customer wants to send an item back. Use search_orders only
 
 ---
 
-## Chapter 27. Managing context to keep critical facts
+## Chapter 28. Managing context to keep critical facts
 
 **The big idea:** Context loses facts in three ways, and each has a **structural** fix. Telling Claude to "be careful" or "read everything" fixes none of them.
 
@@ -1319,7 +1381,7 @@ Put the **document first and the instructions last**. Keep key information near 
 
 ---
 
-## Chapter 28. Measuring extraction quality
+## Chapter 29. Measuring extraction quality
 
 **The big idea:** A single accuracy number can hide a category that is failing badly, so **break the metric down, and sample the outputs you'd otherwise never look at**.
 
@@ -1341,11 +1403,11 @@ flowchart LR
 ### How it works
 
 - Sample **high-confidence, auto-approved items** too. Nobody reviews them otherwise, so new errors there go unseen.
-- Before confidence scores route work (auto-approve vs human review), check them against a labelled validation set (Chapter 29).
+- Before confidence scores route work (auto-approve vs human review), check them against a labelled validation set (Chapter 30).
 
 ---
 
-## Chapter 29. Confidence calibration and human oversight
+## Chapter 30. Confidence calibration and human oversight
 
 **The big idea:** Confidence scores may only route work once they are **calibrated**: checked against a labelled set, so that "high confidence" really means high accuracy.
 
@@ -1395,14 +1457,16 @@ flowchart TB
 | "No results found" | Not an error: `isError: false` | 20 |
 | Claude invents missing values | Make the field nullable | 21 |
 | Category doesn't fit the enum | "other" + detail field | 21 |
-| Avoid exploratory tool calls | Expose a catalogue as MCP resources | 23 |
-| Interdependent issues to fix | All in one message | 25 |
-| One category floods reviewers with false positives | Temporarily disable it | 25 |
-| Exact numbers lost in summaries | Persistent facts block | 27 |
-| Middle of long input ignored | Key findings first + section headers | 27 |
-| Verbose third-party tool output | Trim in a PostToolUse hook | 27 |
-| High overall accuracy hides problems | Category/field metrics + stratified sampling | 28 |
-| Deciding what skips human review | Calibrated thresholds + ongoing sampling | 29 |
+| Two MCP servers both have a `search` tool | Prefixed names keep them apart; clear descriptions decide which is picked | 23 |
+| Many MCP servers fill the context | Tool search: definitions load on demand | 23 |
+| Avoid exploratory tool calls | Expose a catalogue as MCP resources | 24 |
+| Interdependent issues to fix | All in one message | 26 |
+| One category floods reviewers with false positives | Temporarily disable it | 26 |
+| Exact numbers lost in summaries | Persistent facts block | 28 |
+| Middle of long input ignored | Key findings first + section headers | 28 |
+| Verbose third-party tool output | Trim in a PostToolUse hook | 28 |
+| High overall accuracy hides problems | Category/field metrics + stratified sampling | 29 |
+| Deciding what skips human review | Calibrated thresholds + ongoing sampling | 30 |
 | A long automated run restarts on another machine | Manifest + state files, not a session ID | 10 |
 | Block edits in one folder and tell Claude what to do instead | PreToolUse hook (a deny rule can't explain) | 12 |
 | One message contains three issues | Split, share data once, run in parallel, one reply | 15 |
@@ -1412,11 +1476,11 @@ flowchart TB
 | Claude picks the wrong one of two similar tools | Rewrite the tool descriptions first | 18 |
 | Totals don't add up in extracted data | Pydantic validator + retry with the error as feedback | 22 |
 | The value isn't in the document | Nullable field or human review; never retry | 22 |
-| Bulk work where nothing is waiting | Message Batches API (50% cheaper) | 24 |
-| A tool loop or a blocking check | Standard Messages API, not batches | 24 |
-| Prose rules are misread | 2–3 concrete input and output examples | 25 |
-| Few-shot examples aren't helping | Aim them at the failing boundary, each with a reason | 26 |
-| Fields missed in the middle of a long document | Document first, instructions last; split the middle | 27 |
+| Bulk work where nothing is waiting | Message Batches API (50% cheaper) | 25 |
+| A tool loop or a blocking check | Standard Messages API, not batches | 25 |
+| Prose rules are misread | 2–3 concrete input and output examples | 26 |
+| Few-shot examples aren't helping | Aim them at the failing boundary, each with a reason | 27 |
+| Fields missed in the middle of a long document | Document first, instructions last; split the middle | 28 |
 
 ---
 
