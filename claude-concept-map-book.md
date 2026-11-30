@@ -1128,26 +1128,14 @@ flowchart LR
 **The big idea:** Claude Code connects to each MCP server separately and gives every tool its server's name as a prefix. **Claude, not a router, picks the tool** from its name and description. When there are many tools, their full definitions are only loaded when Claude searches for them.
 
 ```mermaid
-sequenceDiagram
-    participant G as github server
-    participant J as jira server
-    participant CC as Claude Code (MCP client)
-    participant C as Claude
-    CC->>G: tools/list
-    G-->>CC: search, create_issue, ...
-    CC->>J: tools/list
-    J-->>CC: search, create_ticket, ...
-    Note over CC: 1. Prefix names: mcp__github__search, mcp__jira__search
-    Note over CC,C: 2. Tool search: Claude sees only the names at first
-    C->>CC: search for "jira ticket"
-    CC-->>C: full definition of mcp__jira__create_ticket
-    Note over C: 3. Picks the tool from its name, description and server instructions
-    C->>CC: call mcp__jira__create_ticket
-    CC->>J: 4. tools/call create_ticket (routed by the prefix)
-    J-->>CC: result
-    CC-->>C: tool_result
-    J-->>CC: notifications/tools/list_changed (tools changed)
-    CC->>J: tools/list again
+flowchart TB
+    G["github server"] --> S1
+    J["jira server"] --> S1
+    SL["slack server"] --> S1
+    S1["1. Connect, list and prefix<br/>tools/list on each server<br/>search → mcp__github__search, mcp__jira__search"]
+    S1 --> S2["2. Defer behind tool search<br/>Claude sees only the names at first;<br/>full definitions load when it searches"]
+    S2 --> S3["3. Claude picks the tool<br/>from its name, description<br/>and the server's instructions"]
+    S3 --> S4["4. Route the call by prefix<br/>mcp__jira__create_ticket → tools/call on the jira server<br/>result comes back as a tool_result"]
 ```
 
 ### Core nouns
